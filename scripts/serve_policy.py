@@ -2,9 +2,13 @@ import dataclasses
 import enum
 import logging
 import socket
+from typing import Literal
 
 import tyro
 
+from openpi.harmonic import rolling as _harmonic
+from openpi.policies import acone_policy
+from openpi.policies import franka_policy
 from openpi.policies import policy as _policy
 from openpi.policies import policy_config as _policy_config
 from openpi.serving import websocket_policy_server
@@ -54,6 +58,21 @@ class Args:
     # Specifies how to load the policy. If not provided, the default policy for the environment will be used.
     policy: Checkpoint | Default = dataclasses.field(default_factory=Default)
 
+    # Harmonic Reasoning checkpoints (`harmonic_enabled` in the model config) are served with rolling inference:
+    # each request returns the next clean block of S actions. Initial buffer: current pose ("hold") or pure noise ("noise").
+    harmonic_warmup: Literal["hold", "noise"] = "hold"
+    # How the reset pose is read from the observation for "hold" warm-up: from "state" (ALOHA / RoboTwin layout),
+    # or from the Acone / Franka observation keys.
+    harmonic_hold: Literal["state", "acone", "franka"] = "state"
+
+
+# Reset-pose readers for Harmonic Reasoning warm-up, see `Args.harmonic_hold`.
+HARMONIC_HOLD_ACTIONS: dict[str, _harmonic.HoldActionsFn] = {
+    "state": _harmonic.hold_state_actions,
+    "acone": acone_policy.harmonic_hold_actions,
+    "franka": franka_policy.harmonic_hold_actions,
+}
+
 
 # Default checkpoints that should be used for each environment.
 DEFAULT_CHECKPOINT: dict[EnvMode, Checkpoint] = {
@@ -98,6 +117,12 @@ def create_policy(args: Args) -> _policy.Policy:
 
 def main(args: Args) -> None:
     policy = create_policy(args)
+    model_config = _config.get_config(args.policy.config).model if isinstance(args.policy, Checkpoint) else None
+    if getattr(model_config, "harmonic_enabled", False):
+        policy = _harmonic.HarmonicPolicy(
+            policy, warmup=args.harmonic_warmup, hold_actions_fn=HARMONIC_HOLD_ACTIONS[args.harmonic_hold]
+        )
+        logging.info("Serving Harmonic Reasoning rolling inference (block size %d)", policy.block_size)
     policy_metadata = policy.metadata
 
     # Record the policy's behavior.

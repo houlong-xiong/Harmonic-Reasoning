@@ -34,6 +34,15 @@ class Pi0Config(_model.BaseModelConfig):
 
     pytorch_compile_mode: str | None = "max-autotune"
 
+    # Harmonic Reasoning (staircase flow training + rolling denoising, PyTorch only). The action horizon is split
+    # into `harmonic_num_blocks` (K) blocks of `harmonic_block_size` (S = action_horizon / K) actions. Training
+    # noises block k to the deterministic flow time (k + 1) / K; inference maintains a rolling buffer over the same
+    # schedule and runs a single Euler step per control update. See `docs/harmonic_reasoning.md`.
+    harmonic_enabled: bool = False
+    harmonic_num_blocks: int = 5
+    # If true, action tokens use block-causal attention: block k attends only to blocks 0..k.
+    harmonic_block_causal_mask: bool = False
+
     def __post_init__(self):
         if self.max_token_len is None:
             object.__setattr__(self, "max_token_len", 200 if self.pi05 else 48)
@@ -46,6 +55,21 @@ class Pi0Config(_model.BaseModelConfig):
                 "max-autotune",
                 "max-autotune-no-cudagraphs",
             ]
+        if self.harmonic_enabled:
+            if self.harmonic_num_blocks < 2:
+                raise ValueError(f"harmonic_num_blocks must be at least 2, got {self.harmonic_num_blocks}.")
+            if self.action_horizon % self.harmonic_num_blocks != 0:
+                raise ValueError(
+                    f"action_horizon ({self.action_horizon}) must be divisible by "
+                    f"harmonic_num_blocks ({self.harmonic_num_blocks})."
+                )
+        elif self.harmonic_block_causal_mask:
+            raise ValueError("harmonic_block_causal_mask requires harmonic_enabled=True.")
+
+    @property
+    def harmonic_block_size(self) -> int:
+        """Number of actions per Harmonic Reasoning block (S)."""
+        return self.action_horizon // self.harmonic_num_blocks
 
     @property
     @override
@@ -58,6 +82,10 @@ class Pi0Config(_model.BaseModelConfig):
     def create(self, rng: at.KeyArrayLike) -> "Pi0":
         from openpi.models.pi0 import Pi0
 
+        if self.harmonic_enabled:
+            raise NotImplementedError(
+                "Harmonic Reasoning is only implemented for the PyTorch model (scripts/train_pytorch.py)."
+            )
         return Pi0(self, rngs=nnx.Rngs(rng))
 
     @override
