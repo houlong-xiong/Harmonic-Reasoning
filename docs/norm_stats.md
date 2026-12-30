@@ -64,6 +64,6 @@ For 7-DoF robots (e.g. Franka), we use the first 7 dimensions of the action spac
 General info for Pi robots:
 - Joint angles are expressed in radians, with position zero corresponding to the zero position reported by each robot's interface library, except for ALOHA, where the standard ALOHA code uses a slightly different convention (see the [ALOHA example code](../examples/aloha_real/README.md) for details).
 - Gripper positions are in [0.0, 1.0], with 0.0 corresponding to fully open and 1.0 corresponding to fully closed.
-- Control frequencies are either 20 Hz for UR5e and Franka, and 50 Hz for ARX and Trossen (ALOHA) arms.
+- Control frequencies are either 20 Hz for UR5e and Franka or 50 Hz for ARX and Trossen (ALOHA) arms.
 
 For DROID, we use the original DROID action configuration, with joint velocity actions in the first 7 dimensions and gripper actions in the 8th dimension + a control frequency of 15 Hz.
